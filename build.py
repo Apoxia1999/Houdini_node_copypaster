@@ -102,7 +102,7 @@ bootstrap = "import base64,zlib; exec(compile(zlib.decompress(base64.b64decode(%
 (root / 'INSTALAR_EN_WINDOWS.txt').write_text(bootstrap + '\n', encoding='utf-8')
 import hashlib
 PACKAGE = ['install_parsec_nodes.py', 'parsec_nodes.py', 'parsec_nodes.shelf', 'README.md', 'README.en.md', 'INSTALAR_EN_WINDOWS.txt', 'LICENSE', 'CHANGELOG.md',
-           'build.py', 'test_rebuild.py', 'test_bridge.py', 'test_install.py']
+           'build.py', 'test_rebuild.py', 'test_roundtrip.py', 'test_bridge.py', 'test_install.py']
 ZIP = 'Houdini_node_copypaster-v%s.zip' % VERSION
 with zipfile.ZipFile(root / ZIP, 'w', zipfile.ZIP_DEFLATED) as archive:
     for name in PACKAGE:

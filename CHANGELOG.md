@@ -3,6 +3,40 @@
 La version esta en `__version__` de `parsec_nodes.py`; la etiqueta de la shelf, el
 instalador y el nombre del ZIP se generan a partir de ella.
 
+## 2.3
+
+Copia y pegado tolerantes, y redes dentro de los nodos. Actualiza los dos equipos.
+
+- Las redes internas viajan con su nodo: subredes, Attribute/Volume VOP, objetos de /obj
+  (geo con sus SOPs, camaras, luces, nulls), DOP Network, Solver y similares, con sus
+  conexiones a las entradas de la subred. Cada nodo de dentro pasa la misma revision.
+  Formato `rebuild-json-v2`: una 2.2 lo rechaza en vez de pegar los nodos vacios.
+  Sin redes internas se sigue generando `rebuild-json-v1`.
+- Los parametros de pestanas (FolderSet) ya no cuentan como datos especiales. Antes
+  fallaban 95 nodos SOP, entre ellos Pyro, FLIP y RBD Bullet Solver, File Cache y Ray.
+- Expresiones Python y textos con script que trae el propio Houdini (parametros internos de
+  SideFX, scripts de creacion de camaras, Karma y Mantra): se aceptan solo si son identicos
+  a los que genera el equipo de destino. Nunca se ejecuta codigo Python del portapapeles.
+- Parametros personalizados con script de SideFX (luces Karma, camaras, ROPs): se conservan
+  solo si el script de creacion local produce exactamente el mismo parametro.
+- Los nodos TOP se siguen rechazando (lanzan procesos).
+- `test_roundtrip.py`: copia y pega cada tipo de nodo estandar de SOP, OBJ, VOP, DOP, LOP,
+  CHOP, COP y ROP y compara parametros, contenido y conexiones. En Houdini 22.0.466:
+  2904 de 2911 tipos identicos (99,8%). Fuera quedan los nodos con pinceles o pintura
+  incrustados (Sculpt, Attribute/Texture Mask Paint, Joint Capture Paint, Paint COP) y un
+  nodo interno protegido del Foreach CHOP.
+
+- Paste Nodes ya no cancela todo por un elemento: omite el nodo, parametro, conexion o
+  flag que no puede aplicar (tipo o parametro que no existe en esta version de Houdini,
+  valor no valido, contenido con codigo) y pega el resto. Al final, un aviso lista lo
+  omitido, con el detalle completo desplegable.
+- El contenido con codigo sigue sin entrar nunca: antes bloqueaba el pegado entero, ahora
+  solo se omite esa pieza. Un nodo con parametros personalizados con scripts se pega sin ellos.
+- Copy Nodes omite y avisa de HDAs externos, subredes con contenido y geometria bloqueada,
+  y copia el resto de la seleccion con sus conexiones. Un parametro que no se puede describir
+  ya no detiene la copia.
+- Si un canal no se puede exportar como ACHN, la animacion viaja por sus claves.
+
 ## 2.2
 
 Version de seguridad. Actualiza los dos equipos. El formato del portapapeles no cambia.
