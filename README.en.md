@@ -1,6 +1,6 @@
 # Houdini_node_copypaster
 
-**Version 2.2 · Shelf: Parsec Nodes v2.2** · history in [CHANGELOG.md](CHANGELOG.md)
+**Version 2.3 · Shelf: Parsec Nodes v2.3** · history in [CHANGELOG.md](CHANGELOG.md)
 
 The published version and its hashes travel together: `__version__` in `parsec_nodes.py`
 and in the installer, and `SHA256SUMS` for that same version.
@@ -72,7 +72,7 @@ next to the download and in the repository. To check it:
 
 ```sh
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash Houdini_node_copypaster-v2.2.zip -Algorithm SHA256   # Windows PowerShell
+Get-FileHash Houdini_node_copypaster-v2.3.zip -Algorithm SHA256   # Windows PowerShell
 ```
 
 The ZIP is built with fixed timestamps: the same sources always give the same hash.
@@ -82,7 +82,7 @@ compare them with the ones in the repository, not only with the downloads page.
 ## Prueba entre equipos
 *(Test between machines)*
 
-1. Update both machines and check that Parsec Nodes v2.2 appears.
+1. Update both machines and check that Parsec Nodes v2.3 appears.
 2. Select Box > Transform, or a chain of standard nodes in a single network.
 3. Press Copy Nodes. The status line reports reconstruction mode.
 4. In Parsec, wait a second and enter an empty network of the same type (SOP into SOP).
@@ -99,20 +99,23 @@ If the remote transfer fails, check that plain text reaches Notepad.
 - Static parameters, HScript expressions (also on menus, toggles and integers), VEX, ramps,
   spare parameters and internal connections.
 - Python expressions and HScript calls that run processes or Python
-  (`system`, `execute`, `run`, `pythonexpr*`) are not transported: a paste containing them is refused whole.
+  (`system`, `execute`, `run`, `pythonexpr*`) are not transported: they are skipped and reported; the rest is pasted.
 - Animation: numeric and string keys, interpolation, tangents and accelerations,
   automatic slopes, split in/out values and extrapolation.
 - Times are kept in seconds. If the destination FPS differs, the matching frame numbers
   change, but the scene's global FPS is not modified.
 - Standard HDAs shipped with the installation are created from the destination's definition.
-- External HDAs and nodes with locked geometry are refused.
+- External HDAs, nodes with an edited network inside (subnets) and nodes with locked geometry
+  are not copied: Copy Nodes skips them, reports them and copies the rest of the selection.
 - Sticky notes and network boxes are not copied in reconstruction mode: select the nodes you want.
 - Textures, caches and external files are not transported. References to other nodes
   are kept as text and may need adjusting, especially with repeated names.
 - Copying descriptions does not remove the restrictions of non-commercial files or HDAs
   loaded later through those references.
-- Types and parameters must exist at the destination. A failed reconstruction rolls back
-  the new nodes and keeps pre-existing ones.
+- Best-effort paste (2.3): if a node type or parameter does not exist at the destination
+  (another Houdini version), or a value cannot be applied, only that is skipped and the rest is
+  pasted. A final warning lists what was left out (full list under details).
+  Wires to a skipped node stay unconnected. Ctrl+Z undoes the whole paste.
 - Internal transport limit: 32 MiB of uncompressed description. Parsec's real limit is not measured.
 
 ## Seguridad
@@ -121,11 +124,12 @@ If the remote transfer fails, check that plain text reaches Notepad.
 Clipboard text is treated as untrusted. Before creating any node,
 Paste Nodes reviews the whole description.
 
-- The whole paste is refused if it contains nodes that run code (Python SOP and
+- Paste Nodes skips (never creates or applies) nodes that run code (Python SOP and
   any type with a Python editor parameter, shell command nodes),
   Python expressions, HScript calls to `system`, `execute`, `run` or `pythonexpr*`
   (in keys, channels, backtick strings or default values), or
-  spare parameters with callbacks, scripted menus or `script_*` tags.
+  spare parameters with callbacks, scripted menus or `script_*` tags
+  (the node is pasted without its spare parameters). Everything skipped is listed at the end.
 - Each node's own parameters always come from the destination machine's
   definition; only spare parameters are accepted from the clipboard.
 - If there is VEX, OpenCL, script parameters or spare parameters, a single
@@ -157,6 +161,14 @@ The `parsec_nodes.shelf.<date>.bak` backups are left alone.
 
 By hand: remove the shelf tab and, with Houdini closed, delete
 `toolbar/parsec_nodes.shelf` from the user preferences folder.
+
+## Actualizacion v2.3
+*(Update v2.3)*
+
+Copy Nodes and Paste Nodes no longer stop at a node or parameter they cannot transport:
+they skip it, carry on with the rest and list what was left out at the end. The clipboard
+format does not change, so updating the pasting machine is enough, though updating both is
+recommended.
 
 ## Actualizacion v2.2
 *(Update v2.2)*

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import zlib
@@ -16,7 +17,7 @@ class UI:
     def __init__(self): self.shown = []
     def copyTextToClipboard(self, text): self.text = text
     def getTextFromClipboard(self): return self.text
-    def setStatusMessage(self, text): print(text)
+    def setStatusMessage(self, text, **kwargs): print(text)
     def displayMessage(self, text, **kwargs):
         self.shown.append((text, kwargs.get('buttons')))
         if self.answer is None: raise AssertionError(text)
@@ -32,6 +33,23 @@ def craft(nodes, category='Sop', license_name='Apprentice', drop_license=False):
                 'data': base64.b64encode(zlib.compress(raw, 9)).decode('ascii')}
     if drop_license: del envelope['license']
     return 'HOUDINI_PARSEC_REBUILD_V1:' + json.dumps(envelope)
+
+def report(name):
+    # Best-effort paste: exactly one warning at the end, listing what was left out.
+    assert len(ui.shown) == 1 and ui.shown[0][1] == ('OK',), (name, ui.shown)
+    return ui.shown[0][0]
+
+def assert_clean(nodes, name):
+    # Whatever was pasted carries none of the code the payload tried to smuggle in.
+    for node in nodes:
+        assert node.type().name() not in bridge.DENIED_TYPES, name
+        assert not any(t.name().startswith('evil') for t in node.parmTemplateGroup().entries()), name
+        for parm in node.parms():
+            for key in parm.keyframes():
+                if key.isExpressionSet():
+                    assert not re.search(bridge.UNSAFE_CALL, key.expression()) and '__import__' not in key.expression(), (name, parm.path())
+            if isinstance(parm.parmTemplate(), hou.StringParmTemplate) and not parm.keyframes():
+                assert not bridge._unsafe_string(parm.unexpandedString()), (name, parm.path())
 
 def record(node_type, parms=(), **extra):
     data = {'name': 'crafted', 'type': node_type, 'position': [0, 0], 'color': [1, 1, 1], 'comment': '',
@@ -247,11 +265,11 @@ try:
     }
     for name, attack in attacks.items():
         for answer in (0, 1):  # even a user who clicks through cannot paste denied content
-            before = set(target.allItems())
             ui.text, ui.shown, ui.answer = craft([record('box'), attack]), [], answer
-            assert bridge.paste_rebuild() == (), name
-            assert set(target.allItems()) == before, name
-            assert len(ui.shown) == 1 and ui.shown[0][1] == ('Cancelar',), (name, ui.shown)
+            pasted = bridge.paste_rebuild()
+            assert any(n.type().name() == 'box' for n in pasted), name  # the rest still arrives
+            assert_clean(pasted, name)
+            assert 'No se pudo pegar' in report(name), name
     # A built-in parameter redefined by the payload is replaced by the destination's own definition.
     redefined = wrangle.type().parmTemplateGroup()
     redefined.replace('class', hou.StringParmTemplate('class', 'Evil', 1, script_callback=pycode,
@@ -261,14 +279,31 @@ try:
     safe = bridge.paste_rebuild()[0]
     assert safe.parm('harmless') is not None and safe.parmTemplateGroup().find('class').scriptCallback() == ''
     assert isinstance(safe.parmTemplateGroup().find('class'), hou.MenuParmTemplate)
-    # Malformed records are rejected as a format error, never half-applied.
-    for bad in ([42], [{'type': 'box'}], [record('box', ['x'])], [record('box', [{'name': 'sizex', 'locked': False, 'keyframes': 5}])]):
+    # Malformed records are left out; when nothing valid remains, nothing is created.
+    for bad in ([42], [{'type': 'box'}]):
         before = set(target.allItems())
         ui.text, ui.shown, ui.answer = craft(bad), [], 1
         try: bridge.paste_rebuild()
         except ValueError: pass
         else: raise AssertionError('Malformed payload accepted: %r' % (bad,))
         assert set(target.allItems()) == before
+    # A malformed parameter only drops that parameter.
+    for bad in ([record('box', ['x'])], [record('box', [{'name': 'sizex', 'locked': False, 'keyframes': 5}])]):
+        ui.text, ui.shown, ui.answer = craft(bad), [], 0
+        pasted = bridge.paste_rebuild()
+        assert len(pasted) == 1 and pasted[0].parm('sizex').eval() == 1.0, bad
+        report(bad)
+    # Unknown types and parameters (another Houdini version) do not stop the rest.
+    ui.text, ui.shown, ui.answer = craft([
+        record('box'),
+        record('no_such_sop_type'),
+        record('xform', [{'name': 'no_such_parm', 'locked': False, 'value': 1.0},
+                         {'name': 'tx', 'locked': False, 'value': 2.5}])]), [], 0
+    pasted = {n.type().name(): n for n in bridge.paste_rebuild()}
+    assert set(pasted) == {'box', 'xform'} and pasted['xform'].parm('tx').eval() == 2.5, pasted
+    text = report('version mismatch')
+    assert 'no_such_sop_type' in text and 'no_such_parm' in text and '2 de 3' in text, text
+    print('PASS: unknown types, unknown parameters and malformed parameters are skipped; the rest is pasted')
     # Channel text may hold exactly one node block with one channel. Blocks the old
     # line-based check missed must never animate a node that already exists.
     victim = target.createNode('xform', 'victim')
@@ -281,9 +316,10 @@ try:
                         ('second channel', None)):
         text = good['channel_text'] + extra if extra else good['channel_text'].replace(
             '    channel tx {', '    channel  ty {' + tail[:-6] + '    channel tx {')
-        before = set(target.allItems())
         ui.text, ui.shown, ui.answer = craft([record('xform', [dict(good, channel_text=text)])]), [], 1
-        assert bridge.paste_rebuild() == () and set(target.allItems()) == before, name
+        pasted = bridge.paste_rebuild()
+        assert len(pasted) == 1 and pasted[0].parm('tx').keyframes() == (), name
+        report(name)
         assert victim.parm('tx').keyframes() == (), name
     try: bridge._restore_channel(victim.parm('ty'), good['channel_text'])
     except ValueError: pass
@@ -299,13 +335,28 @@ try:
     }
     bogus['flags value'] = record('xform', flags={'isBypassed': 'yes'})
     for kind, crafted in bogus.items():
-        before = set(target.allItems())
-        ui.text, ui.shown, ui.answer = craft([record('box'), crafted]), [], 1
-        try: bridge.paste_rebuild()
-        except ValueError as error: assert str(error) == 'Valor no valido para %s.' % kind.split()[0], (kind, error)
-        else: raise AssertionError('Bogus %s accepted' % kind)
-        assert set(target.allItems()) == before and ui.shown == [], kind
-    print('PASS: bogus enum and flag names are rejected with a validation message and create nothing')
+        ui.text, ui.shown, ui.answer = craft([record('box'), crafted]), [], 0
+        assert len(bridge.paste_rebuild()) == 2, kind
+        assert 'Valor no valido para %s' % kind.split()[0] in report(kind), (kind, ui.shown)
+    print('PASS: bogus enum and flag names are rejected with a validation message; the rest is pasted')
+    # Copy Nodes leaves out what it cannot describe (a subnet with contents) and copies the rest.
+    for item in hou.selectedItems(): item.setSelected(False)
+    plain = src.createNode('box', 'copy_plain')
+    holder = src.createNode('subnet', 'copy_subnet')
+    holder.createNode('box', 'inside')
+    after = src.createNode('xform', 'copy_after')
+    after.setInput(0, plain)
+    for item in (plain, holder, after): item.setSelected(True)
+    ui.shown, ui.answer = [], 0
+    bridge.copy_rebuild()
+    assert 'copy_subnet' in report('copy subnet')
+    copied_names = [n['name'] for n in json.loads(bridge.decode(bridge.PREFIX + ui.text[len(bridge.REBUILD_PREFIX):])[0])['nodes']]
+    assert copied_names == ['copy_plain', 'copy_after'], copied_names
+    ui.shown = []
+    pasted = {n.type().name(): n for n in bridge.paste_rebuild()}
+    assert pasted['xform'].input(0) == pasted['box'] and ui.shown == [], ui.shown
+    for item in (plain, holder, after): item.setSelected(False)
+    print('PASS: Copy Nodes skips a subnet with contents, reports it and still copies the rest with its wires')
     # Standard SOPs with numeric keyframes paste without any dialog.
     ui.text, ui.shown, ui.answer = animation_text, [], None
     assert len(bridge.paste_rebuild()) == 1 and ui.shown == []

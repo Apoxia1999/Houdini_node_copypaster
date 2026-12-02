@@ -3,6 +3,21 @@
 La version esta en `__version__` de `parsec_nodes.py`; la etiqueta de la shelf, el
 instalador y el nombre del ZIP se generan a partir de ella.
 
+## 2.3
+
+Copia y pegado tolerantes. El formato del portapapeles no cambia.
+
+- Paste Nodes ya no cancela todo por un elemento: omite el nodo, parametro, conexion o
+  flag que no puede aplicar (tipo o parametro que no existe en esta version de Houdini,
+  valor no valido, contenido con codigo) y pega el resto. Al final, un aviso lista lo
+  omitido, con el detalle completo desplegable.
+- El contenido con codigo sigue sin entrar nunca: antes bloqueaba el pegado entero, ahora
+  solo se omite esa pieza. Un nodo con parametros personalizados con scripts se pega sin ellos.
+- Copy Nodes omite y avisa de HDAs externos, subredes con contenido y geometria bloqueada,
+  y copia el resto de la seleccion con sus conexiones. Un parametro que no se puede describir
+  ya no detiene la copia.
+- Si un canal no se puede exportar como ACHN, la animacion viaja por sus claves.
+
 ## 2.2
 
 Version de seguridad. Actualiza los dos equipos. El formato del portapapeles no cambia.

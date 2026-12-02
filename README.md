@@ -1,6 +1,6 @@
 # Houdini_node_copypaster
 
-**Version 2.2 · Shelf: Parsec Nodes v2.2** · historial en [CHANGELOG.md](CHANGELOG.md)
+**Version 2.3 · Shelf: Parsec Nodes v2.3** · historial en [CHANGELOG.md](CHANGELOG.md)
 
 La version publicada y sus huellas van juntas: `__version__` en `parsec_nodes.py`
 y en el instalador, y `SHA256SUMS` para esa misma version.
@@ -68,7 +68,7 @@ junto a la descarga y en el repositorio. Para comprobarla:
 
 ```sh
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash Houdini_node_copypaster-v2.2.zip -Algorithm SHA256   # Windows PowerShell
+Get-FileHash Houdini_node_copypaster-v2.3.zip -Algorithm SHA256   # Windows PowerShell
 ```
 
 El ZIP se genera con fechas fijas: las mismas fuentes producen siempre la misma huella.
@@ -77,7 +77,7 @@ comparalas con las del repositorio, no solo con las de la pagina de descarga.
 
 ## Prueba entre equipos
 
-1. Actualiza ambos equipos y comprueba que aparece Parsec Nodes v2.2.
+1. Actualiza ambos equipos y comprueba que aparece Parsec Nodes v2.3.
 2. Selecciona Box > Transform, o una cadena de nodos estandar de una sola red.
 3. Pulsa Copy Nodes. El mensaje inferior indicara modo reconstruccion.
 4. En Parsec, espera un segundo y entra en una red vacia del mismo tipo (SOP en SOP).
@@ -93,20 +93,23 @@ Si falla la transferencia remota, comprueba que texto normal llegue a Bloc de no
 - Parametros estaticos, expresiones HScript (tambien en menus, casillas y enteros), VEX, rampas,
   parametros personalizados y conexiones internas.
 - No se transportan expresiones Python ni llamadas HScript que ejecutan procesos o Python
-  (`system`, `execute`, `run`, `pythonexpr*`): un pegado que las contenga se rechaza entero.
+  (`system`, `execute`, `run`, `pythonexpr*`): se omiten y se avisa; el resto se pega.
 - Animacion: claves numericas y de texto, interpolacion, tangentes y aceleraciones,
   pendientes automaticas, valores de entrada/salida separados y extrapolacion.
 - Los tiempos se conservan en segundos. Si cambia el FPS del destino, cambian los numeros
   de frame correspondientes, pero no se modifica el FPS global de la escena.
 - Los HDAs estandar incluidos en la instalacion se crean desde la definicion del destino.
-- Los HDAs externos y los nodos con geometria bloqueada se rechazan.
+- Los HDAs externos, los nodos con una red editada dentro (subnets) y los nodos con geometria
+  bloqueada no se copian: Copy Nodes los omite, avisa y copia el resto de la seleccion.
 - Notas y cajas no se copian con el modo reconstruccion: selecciona los nodos que quieres pasar.
 - No se transportan texturas, caches ni archivos externos. Las referencias a otros nodos
   se conservan como texto y pueden requerir ajustes, especialmente si hay nombres repetidos.
 - La copia de descripciones no elimina las restricciones de archivos o HDAs no comerciales
   que se carguen despues mediante esas referencias.
-- Los tipos y parametros deben existir en el destino. Una reconstruccion que falla revierte
-  los nodos nuevos y conserva los nodos preexistentes.
+- Pegado tolerante (2.3): si un tipo de nodo o un parametro no existe en el destino (otra
+  version de Houdini), o un valor no se puede aplicar, se omite solo eso y se pega el resto.
+  Al terminar aparece un aviso con la lista de lo omitido (y el detalle completo).
+  Las conexiones con un nodo omitido quedan sin conectar. Ctrl+Z deshace el pegado entero.
 - Limite interno de transporte: 32 MiB de descripcion sin comprimir. Limite real de Parsec no medido.
 
 ## Seguridad
@@ -114,11 +117,12 @@ Si falla la transferencia remota, comprueba que texto normal llegue a Bloc de no
 El texto del portapapeles se trata como no fiable. Antes de crear ningun nodo,
 Paste Nodes revisa la descripcion completa.
 
-- Se rechaza el pegado entero si contiene nodos que ejecutan codigo (Python SOP y
+- Se omiten (no se crean ni se aplican) los nodos que ejecutan codigo (Python SOP y
   cualquier tipo con un parametro de editor Python, nodos de comandos de shell),
   expresiones Python, llamadas HScript `system`, `execute`, `run` o `pythonexpr*`
   (en claves, canales, textos con comillas invertidas o valores por defecto), o
-  parametros personalizados con callbacks, menus con script o etiquetas `script_*`.
+  parametros personalizados con callbacks, menus con script o etiquetas `script_*`
+  (el nodo se pega sin sus parametros personalizados). Todo lo omitido aparece en el aviso final.
 - Los parametros propios de cada nodo se toman siempre de la definicion del equipo de
   destino; del portapapeles solo se aceptan los parametros personalizados.
 - Si hay VEX, OpenCL, parametros de script o parametros personalizados, aparece un unico
@@ -148,6 +152,13 @@ Las copias de seguridad `parsec_nodes.shelf.<fecha>.bak` no se tocan.
 
 A mano: quita la pestana de la shelf y, con Houdini cerrado, elimina
 `toolbar/parsec_nodes.shelf` de la carpeta de preferencias del usuario.
+
+## Actualizacion v2.3
+
+Copy Nodes y Paste Nodes ya no se detienen por un nodo o parametro que no pueden transportar:
+lo omiten, siguen con el resto y al final muestran que quedo fuera. El formato del
+portapapeles no cambia, asi que basta con actualizar el equipo donde pegas, aunque
+conviene actualizar los dos.
 
 ## Actualizacion v2.2
 
