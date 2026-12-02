@@ -41,7 +41,7 @@ def report(name):
 
 def assert_clean(nodes, name):
     # Whatever was pasted carries none of the code the payload tried to smuggle in.
-    for node in nodes:
+    for node in [n for top in nodes for n in (top,) + tuple(top.allSubChildren())]:
         assert node.type().name() not in bridge.DENIED_TYPES, name
         assert not any(t.name().startswith('evil') for t in node.parmTemplateGroup().entries()), name
         for parm in node.parms():
@@ -262,6 +262,14 @@ try:
         'spare callback': record('attribwrangle', [], templates=callback.asDialogScript()),
         'spare menu script': record('attribwrangle', [], templates=menu.asDialogScript()),
         'spare default expression': record('attribwrangle', [], templates=default.asDialogScript()),
+        'nested python sop': record('subnet', children=[record('python', [{'name': 'python', 'locked': False, 'value': pycode}])]),
+        'nested python keyframe': record('subnet', children=[record('xform', [{'name': 'tx', 'locked': False, 'extrapolation': ['Hold', 'Hold'],
+                                                                              'keyframes': [crafted_key(pycode, 'Python')]}])]),
+        'nested backtick string': record('subnet', children=[record('subnet', children=[
+            record('xform', [{'name': 'group', 'locked': False, 'value': '`system("%s")`' % shell}])])]),
+        'nested top scheduler': record('topnet', children=[record('genericgenerator', [])]),
+        'python default on another parm': record('xform', [{'name': 'tx', 'locked': False, 'extrapolation': ['Hold', 'Hold'],
+                                                            'keyframes': [crafted_key(pycode, 'Python')]}]),
     }
     for name, attack in attacks.items():
         for answer in (0, 1):  # even a user who clicks through cannot paste denied content
@@ -339,24 +347,43 @@ try:
         assert len(bridge.paste_rebuild()) == 2, kind
         assert 'Valor no valido para %s' % kind.split()[0] in report(kind), (kind, ui.shown)
     print('PASS: bogus enum and flag names are rejected with a validation message; the rest is pasted')
-    # Copy Nodes leaves out what it cannot describe (a subnet with contents) and copies the rest.
+    # Networks inside nodes travel too: a subnet with its contents and its subnet-input wires,
+    # an Attribute VOP with its VOP network. Locked geometry is still left out and reported.
     for item in hou.selectedItems(): item.setSelected(False)
     plain = src.createNode('box', 'copy_plain')
     holder = src.createNode('subnet', 'copy_subnet')
-    holder.createNode('box', 'inside')
+    holder.setInput(0, plain)
+    inner = holder.createNode('xform', 'inside')
+    inner.setInput(0, holder.indirectInputs()[0])
+    inner.parm('ty').set(4.5)
+    output = holder.createNode('output', 'out')
+    output.setInput(0, inner)
+    vop = src.createNode('attribvop', 'copy_vop')
+    bind = vop.createNode('bind', 'mybind')
+    bind.parm('parmname').set('Cd')
     after = src.createNode('xform', 'copy_after')
-    after.setInput(0, plain)
-    for item in (plain, holder, after): item.setSelected(True)
+    after.setInput(0, holder)
+    locked = src.createNode('box', 'copy_locked')
+    locked.setHardLocked(True)
+    for item in (plain, holder, vop, after, locked): item.setSelected(True)
     ui.shown, ui.answer = [], 0
     bridge.copy_rebuild()
-    assert 'copy_subnet' in report('copy subnet')
-    copied_names = [n['name'] for n in json.loads(bridge.decode(bridge.PREFIX + ui.text[len(bridge.REBUILD_PREFIX):])[0])['nodes']]
-    assert copied_names == ['copy_plain', 'copy_after'], copied_names
+    assert 'copy_locked' in report('copy locked')
+    payload = json.loads(bridge.decode(bridge.PREFIX + ui.text[len(bridge.REBUILD_PREFIX):])[0])
+    assert payload['format'] == 'rebuild-json-v2', payload['format']
+    assert [n['name'] for n in payload['nodes']] == ['copy_plain', 'copy_subnet', 'copy_vop', 'copy_after']
     ui.shown = []
-    pasted = {n.type().name(): n for n in bridge.paste_rebuild()}
-    assert pasted['xform'].input(0) == pasted['box'] and ui.shown == [], ui.shown
-    for item in (plain, holder, after): item.setSelected(False)
-    print('PASS: Copy Nodes skips a subnet with contents, reports it and still copies the rest with its wires')
+    pasted = {n.name(): n for n in bridge.paste_rebuild()}
+    assert ui.shown == [], ui.shown
+    twin = pasted['copy_subnet']
+    assert twin.input(0) == pasted['copy_plain'] and pasted['copy_after'].input(0) == twin
+    assert twin.node('inside').parm('ty').eval() == 4.5
+    assert twin.node('inside').inputConnections()[0].inputItem() == twin.indirectInputs()[0]
+    assert twin.node('out').input(0) == twin.node('inside')
+    assert {c.name() for c in pasted['copy_vop'].children()} == {c.name() for c in vop.children()}
+    assert pasted['copy_vop'].node('mybind').parm('parmname').eval() == 'Cd'
+    for item in (plain, holder, vop, after, locked): item.setSelected(False)
+    print('PASS: subnets and VOP networks travel with their contents and subnet-input wires; locked geometry is skipped and reported')
     # Standard SOPs with numeric keyframes paste without any dialog.
     ui.text, ui.shown, ui.answer = animation_text, [], None
     assert len(bridge.paste_rebuild()) == 1 and ui.shown == []

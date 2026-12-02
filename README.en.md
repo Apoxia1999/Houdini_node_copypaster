@@ -95,7 +95,8 @@ If the remote transfer fails, check that plain text reaches Notepad.
 ## Alcance actual
 *(Current scope)*
 
-- Chains of standard nodes shipped with Houdini, without edited subnetworks inside.
+- Standard nodes shipped with Houdini, with the networks inside them (subnets, VOPs,
+  /obj objects with their SOPs, DOP Networks...).
 - Static parameters, HScript expressions (also on menus, toggles and integers), VEX, ramps,
   spare parameters and internal connections.
 - Python expressions and HScript calls that run processes or Python
@@ -105,8 +106,9 @@ If the remote transfer fails, check that plain text reaches Notepad.
 - Times are kept in seconds. If the destination FPS differs, the matching frame numbers
   change, but the scene's global FPS is not modified.
 - Standard HDAs shipped with the installation are created from the destination's definition.
-- External HDAs, nodes with an edited network inside (subnets) and nodes with locked geometry
-  are not copied: Copy Nodes skips them, reports them and copies the rest of the selection.
+- External HDAs, nodes with locked geometry and parameters with embedded data (Sculpt
+  brushes, paint) are not copied: Copy Nodes skips them, reports them and copies the rest.
+- TOP nodes are not pasted: they launch external processes.
 - Sticky notes and network boxes are not copied in reconstruction mode: select the nodes you want.
 - Textures, caches and external files are not transported. References to other nodes
   are kept as text and may need adjusting, especially with repeated names.
@@ -130,6 +132,11 @@ Paste Nodes reviews the whole description.
   (in keys, channels, backtick strings or default values), or
   spare parameters with callbacks, scripted menus or `script_*` tags
   (the node is pasted without its spare parameters). Everything skipped is listed at the end.
+  The same applies to the nodes inside every network.
+- Narrow exception: Python expressions, script strings and spare parameters that Houdini
+  itself sets (SideFX internal parameters, camera, Karma or Mantra creation scripts) are
+  accepted only when identical to what this machine generates when creating the node. What
+  stays is the local one; Python code from the clipboard is never applied.
 - Each node's own parameters always come from the destination machine's
   definition; only spare parameters are accepted from the clipboard.
 - If there is VEX, OpenCL, script parameters or spare parameters, a single
@@ -165,10 +172,10 @@ By hand: remove the shelf tab and, with Houdini closed, delete
 ## Actualizacion v2.3
 *(Update v2.3)*
 
-Copy Nodes and Paste Nodes no longer stop at a node or parameter they cannot transport:
-they skip it, carry on with the rest and list what was left out at the end. The clipboard
-format does not change, so updating the pasting machine is enough, though updating both is
-recommended.
+Update both machines. Copy Nodes and Paste Nodes no longer stop at a node or parameter
+they cannot transport: they skip it, carry on with the rest and list what was left out at
+the end. They also copy the networks inside nodes (subnets, VOPs, /obj objects). A copy with
+inner networks uses the `rebuild-json-v2` format, which 2.2 cannot read.
 
 ## Actualizacion v2.2
 *(Update v2.2)*
@@ -199,12 +206,16 @@ These scripts are included in the ZIP.
 ```sh
 python build.py
 /path/to/houdini/bin/hython test_rebuild.py
+/path/to/houdini/bin/hython test_roundtrip.py --min 0.99
 /path/to/houdini/bin/hython test_bridge.py
 HOUDINI_USER_PREF_DIR=/tmp/parsec_prefs/houdini__HVER__ /path/to/houdini/bin/hython test_install.py
 ```
 
 `test_rebuild.py` also covers the paste security review (code-bearing nodes and
 expressions, spare parameters with scripts), the licence warning and expressions.
+`test_roundtrip.py` creates every standard node type in SOP, OBJ, VOP, DOP, LOP, CHOP, COP
+and ROP, copies it, pastes it and compares parameters, contents and wires (about 3000 types,
+one minute). `--verbose` lists each failure. On Houdini 22.0.466, 2904 of 2911 pass (99.8%).
 `test_install.py` checks the installer and only runs against a temporary
 preferences folder.
 

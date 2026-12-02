@@ -89,7 +89,8 @@ Si falla la transferencia remota, comprueba que texto normal llegue a Bloc de no
 
 ## Alcance actual
 
-- Cadenas de nodos estandar incluidos con Houdini, sin subredes editadas dentro.
+- Nodos estandar incluidos con Houdini, con las redes que tengan dentro (subredes, VOPs,
+  objetos de /obj con sus SOPs, DOP Networks...).
 - Parametros estaticos, expresiones HScript (tambien en menus, casillas y enteros), VEX, rampas,
   parametros personalizados y conexiones internas.
 - No se transportan expresiones Python ni llamadas HScript que ejecutan procesos o Python
@@ -99,8 +100,9 @@ Si falla la transferencia remota, comprueba que texto normal llegue a Bloc de no
 - Los tiempos se conservan en segundos. Si cambia el FPS del destino, cambian los numeros
   de frame correspondientes, pero no se modifica el FPS global de la escena.
 - Los HDAs estandar incluidos en la instalacion se crean desde la definicion del destino.
-- Los HDAs externos, los nodos con una red editada dentro (subnets) y los nodos con geometria
-  bloqueada no se copian: Copy Nodes los omite, avisa y copia el resto de la seleccion.
+- Los HDAs externos, los nodos con geometria bloqueada y los parametros con datos incrustados
+  (pinceles de Sculpt, pintura) no se copian: Copy Nodes los omite, avisa y copia el resto.
+- Los nodos TOP no se pegan: lanzan procesos externos.
 - Notas y cajas no se copian con el modo reconstruccion: selecciona los nodos que quieres pasar.
 - No se transportan texturas, caches ni archivos externos. Las referencias a otros nodos
   se conservan como texto y pueden requerir ajustes, especialmente si hay nombres repetidos.
@@ -123,6 +125,11 @@ Paste Nodes revisa la descripcion completa.
   (en claves, canales, textos con comillas invertidas o valores por defecto), o
   parametros personalizados con callbacks, menus con script o etiquetas `script_*`
   (el nodo se pega sin sus parametros personalizados). Todo lo omitido aparece en el aviso final.
+  Lo mismo vale para los nodos de dentro de cada red.
+- Excepcion acotada: las expresiones Python, textos con script y parametros personalizados
+  que pone el propio Houdini (parametros internos de SideFX, scripts de creacion de camaras,
+  Karma o Mantra) se aceptan solo si son identicos a los que genera este equipo al crear el
+  nodo. Lo que se queda es lo local; nunca se aplica codigo Python del portapapeles.
 - Los parametros propios de cada nodo se toman siempre de la definicion del equipo de
   destino; del portapapeles solo se aceptan los parametros personalizados.
 - Si hay VEX, OpenCL, parametros de script o parametros personalizados, aparece un unico
@@ -155,10 +162,10 @@ A mano: quita la pestana de la shelf y, con Houdini cerrado, elimina
 
 ## Actualizacion v2.3
 
-Copy Nodes y Paste Nodes ya no se detienen por un nodo o parametro que no pueden transportar:
-lo omiten, siguen con el resto y al final muestran que quedo fuera. El formato del
-portapapeles no cambia, asi que basta con actualizar el equipo donde pegas, aunque
-conviene actualizar los dos.
+Actualiza los dos equipos. Copy Nodes y Paste Nodes ya no se detienen por un nodo o
+parametro que no pueden transportar: lo omiten, siguen con el resto y al final muestran que
+quedo fuera. Ademas copian las redes de dentro de los nodos (subredes, VOPs, objetos de /obj).
+Una copia con redes internas usa el formato `rebuild-json-v2`, que la 2.2 no lee.
 
 ## Actualizacion v2.2
 
@@ -186,12 +193,16 @@ Estos scripts van incluidos en el ZIP.
 ```sh
 python build.py
 /path/to/houdini/bin/hython test_rebuild.py
+/path/to/houdini/bin/hython test_roundtrip.py --min 0.99
 /path/to/houdini/bin/hython test_bridge.py
 HOUDINI_USER_PREF_DIR=/tmp/parsec_prefs/houdini__HVER__ /path/to/houdini/bin/hython test_install.py
 ```
 
 `test_rebuild.py` cubre tambien la revision de seguridad del pegado (nodos y expresiones
 con codigo, parametros personalizados con scripts), el aviso de licencia y las expresiones.
+`test_roundtrip.py` crea cada tipo de nodo estandar de SOP, OBJ, VOP, DOP, LOP, CHOP, COP y
+ROP, lo copia, lo pega y compara parametros, contenido y conexiones (unos 3000 tipos, un
+minuto). `--verbose` lista cada fallo. En Houdini 22.0.466 pasan 2904 de 2911 (99,8%).
 `test_install.py` comprueba el instalador y solo se ejecuta contra una carpeta de
 preferencias temporal.
 
