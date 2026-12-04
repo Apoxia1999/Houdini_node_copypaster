@@ -3,6 +3,26 @@
 La version esta en `__version__` de `parsec_nodes.py`; la etiqueta de la shelf, el
 instalador y el nombre del ZIP se generan a partir de ella.
 
+## 2.4
+
+Redes editables de los HDAs. Actualiza los dos equipos.
+
+- Lo que construyes dentro de un Solver SOP (`d/s`) y de las demas zonas editables de los
+  HDAs de SideFX (fuerzas de Pyro, FLIP, Vellum, RBD Bullet, Whitewater y MPM; SOP Create,
+  SOP Modify, Component Geometry...) ya se copia. Antes se perdia sin avisar: el HDA sigue
+  bloqueado y coincidiendo con su definicion, asi que su contenido no contaba como propio.
+- Al pegar solo se escribe en rutas que el HDA del equipo de destino declara editables
+  (seccion EditableNodes). Los nodos de dentro pasan la misma revision que el resto.
+- Formato `rebuild-json-v3` cuando hay zonas editables: la 2.3 lo rechaza con un mensaje.
+- Los puntos de las rampas viajan solo dentro de su rampa (antes tambien como parametros
+  sueltos, que fallaban dentro de redes internas).
+- Los parametros de datos con diccionario de texto (KeyValueDictionary) se transportan.
+  La geometria incrustada (pinceles, pintura) sigue sin transportarse.
+- Sin falso aviso de codigo en parametros de lista (multiparm) con su valor de fabrica,
+  como `snippet1` del RBD Bullet Solver.
+- `test_roundtrip.py` mete un nodo en cada zona editable de cada HDA estandar y comprueba
+  que llega: 69 de 69 en Houdini 22.0.466.
+
 ## 2.3
 
 Copia y pegado tolerantes, y redes dentro de los nodos. Actualiza los dos equipos.

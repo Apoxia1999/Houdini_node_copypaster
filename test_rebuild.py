@@ -384,6 +384,39 @@ try:
     assert pasted['copy_vop'].node('mybind').parm('parmname').eval() == 'Cd'
     for item in (plain, holder, vop, after, locked): item.setSelected(False)
     print('PASS: subnets and VOP networks travel with their contents and subnet-input wires; locked geometry is skipped and reported')
+    # A Solver SOP stays a locked HDA while the user builds inside its editable d/s network.
+    solver = src.createNode('solver', 'copy_solver')
+    inside = solver.node('d/s')
+    vex = inside.createNode('attribwrangle', 'grow')
+    vex.parm('snippet').set('@P.y += 0.01;')
+    vex.setInput(0, inside.node('Prev_Frame'))
+    assert bridge._locked_hda(solver)
+    solver.setSelected(True, clear_all_selected=True)
+    ui.shown, ui.answer = [], 1
+    bridge.copy_rebuild()
+    payload = json.loads(bridge.decode(bridge.PREFIX + ui.text[len(bridge.REBUILD_PREFIX):])[0])
+    assert payload['format'] == 'rebuild-json-v3', payload['format']
+    assert ui.shown == [], ui.shown
+    pasted = bridge.paste_rebuild()[0]
+    assert len(ui.shown) == 1 and ui.shown[0][1] == ('Cancelar', 'Pegar'), ui.shown  # VEX is announced
+    twin = pasted.node('d/s/grow')
+    assert twin is not None and twin.parm('snippet').unexpandedString() == '@P.y += 0.01;'
+    assert twin.input(0) == pasted.node('d/s/Prev_Frame') and bridge._locked_hda(pasted)
+    solver.setSelected(False)
+    print('PASS: nodes built inside a Solver SOP (editable d/s of a locked HDA) travel with their wires')
+    # Only networks the destination's own definition declares editable are written to.
+    crafted_edit = lambda path, nodes, category='Sop': record('solver', editable=[{'path': path, 'category': category, 'nodes': nodes}])
+    for name, payload_node, check in (
+            ('undeclared path', crafted_edit('d', [record('null', name='intruder')], 'Dop'), lambda n: n.node('d/intruder') is None),
+            ('parent path', crafted_edit('../..', [record('null', name='intruder')], 'Sop'), lambda n: n.parent().node('intruder') is None),
+            ('python inside', crafted_edit('d/s', [record('python', [{'name': 'python', 'locked': False, 'value': pycode}])]),
+             lambda n: not any(c.type().name() == 'python' for c in n.node('d/s').children())),
+            ('bad dict', record('box', [{'name': 'sizex', 'locked': False, 'dict': {'a': 1}}]), lambda n: True)):
+        ui.text, ui.shown, ui.answer = craft([payload_node]), [], 0
+        pasted = bridge.paste_rebuild()
+        assert len(pasted) == 1 and check(pasted[0]), name
+        report(name)
+    print('PASS: editable networks: undeclared or relative paths, code nodes and malformed data are refused')
     # Standard SOPs with numeric keyframes paste without any dialog.
     ui.text, ui.shown, ui.answer = animation_text, [], None
     assert len(bridge.paste_rebuild()) == 1 and ui.shown == []
