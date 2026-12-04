@@ -1,6 +1,6 @@
 # Houdini_node_copypaster
 
-**Version 2.3 · Shelf: Parsec Nodes v2.3** · history in [CHANGELOG.md](CHANGELOG.md)
+**Version 2.4 · Shelf: Parsec Nodes v2.4** · history in [CHANGELOG.md](CHANGELOG.md)
 
 The published version and its hashes travel together: `__version__` in `parsec_nodes.py`
 and in the installer, and `SHA256SUMS` for that same version.
@@ -72,7 +72,7 @@ next to the download and in the repository. To check it:
 
 ```sh
 sha256sum -c SHA256SUMS                                  # Linux
-Get-FileHash Houdini_node_copypaster-v2.3.zip -Algorithm SHA256   # Windows PowerShell
+Get-FileHash Houdini_node_copypaster-v2.4.zip -Algorithm SHA256   # Windows PowerShell
 ```
 
 The ZIP is built with fixed timestamps: the same sources always give the same hash.
@@ -82,7 +82,7 @@ compare them with the ones in the repository, not only with the downloads page.
 ## Prueba entre equipos
 *(Test between machines)*
 
-1. Update both machines and check that Parsec Nodes v2.3 appears.
+1. Update both machines and check that Parsec Nodes v2.4 appears.
 2. Select Box > Transform, or a chain of standard nodes in a single network.
 3. Press Copy Nodes. The status line reports reconstruction mode.
 4. In Parsec, wait a second and enter an empty network of the same type (SOP into SOP).
@@ -96,7 +96,9 @@ If the remote transfer fails, check that plain text reaches Notepad.
 *(Current scope)*
 
 - Standard nodes shipped with Houdini, with the networks inside them (subnets, VOPs,
-  /obj objects with their SOPs, DOP Networks...).
+  /obj objects with their SOPs, DOP Networks...), and whatever you build inside the editable
+  networks of SideFX HDAs: inside a Solver SOP (`d/s`), the forces of the Pyro, FLIP, Vellum
+  and RBD solvers, the networks of SOP Create and SOP Modify...
 - Static parameters, HScript expressions (also on menus, toggles and integers), VEX, ramps,
   spare parameters and internal connections.
 - Python expressions and HScript calls that run processes or Python
@@ -169,6 +171,14 @@ The `parsec_nodes.shelf.<date>.bak` backups are left alone.
 By hand: remove the shelf tab and, with Houdini closed, delete
 `toolbar/parsec_nodes.shelf` from the user preferences folder.
 
+## Actualizacion v2.4
+*(Update v2.4)*
+
+Update both machines. What you build inside a Solver SOP and the other editable networks of
+SideFX HDAs (Pyro, FLIP, Vellum and RBD forces, SOP Create, SOP Modify...) now travels too.
+It used to be lost without a warning. These copies use the `rebuild-json-v3` format: 2.3
+refuses them with a message instead of pasting empty solvers.
+
 ## Actualizacion v2.3
 *(Update v2.3)*
 
@@ -216,6 +226,8 @@ expressions, spare parameters with scripts), the licence warning and expressions
 `test_roundtrip.py` creates every standard node type in SOP, OBJ, VOP, DOP, LOP, CHOP, COP
 and ROP, copies it, pastes it and compares parameters, contents and wires (about 3000 types,
 one minute). `--verbose` lists each failure. On Houdini 22.0.466, 2904 of 2911 pass (99.8%).
+It then plants a node in every editable network of every standard HDA (69 testable) and
+checks it arrives: all 69 pass.
 `test_install.py` checks the installer and only runs against a temporary
 preferences folder.
 

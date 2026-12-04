@@ -6,7 +6,7 @@ import os
 import tempfile
 import zlib
 
-__version__ = "2.3"
+__version__ = "2.4"
 
 PREFIX = 'HOUDINI_PARSEC_NODES_V1:'
 MAX_RAW = 32 * 1024 * 1024
@@ -86,7 +86,7 @@ def _network(kwargs):
 
 # Reconstruction mode: only node descriptions, never native Houdini archives.
 REBUILD_PREFIX = 'HOUDINI_PARSEC_REBUILD_V1:'
-FORMATS = ('rebuild-json-v1', 'rebuild-json-v2')
+FORMATS = ('rebuild-json-v1', 'rebuild-json-v2', 'rebuild-json-v3')
 
 
 def _standard_type(node_type):
@@ -213,6 +213,10 @@ def _restore_key(record, allowed=frozenset()):
 def _describe_parm(parm):
     import hou
     kind = parm.parmTemplate().type()
+    if parm.isMultiParmInstance():
+        parent = parm.parentMultiParm()
+        if parent is not None and parent.parmTemplate().type() == hou.parmTemplateType.Ramp:
+            return None  # the ramp's points travel inside the ramp record
     # Buttons and labels hold no value; a FolderSet only remembers which tab is open.
     if kind in (hou.parmTemplateType.Button, hou.parmTemplateType.Label,
                 hou.parmTemplateType.Separator, hou.parmTemplateType.FolderSet):
@@ -245,6 +249,9 @@ def _describe_parm(parm):
         record['value'] = parm.eval()
     elif parm.isAtDefault():
         return None
+    elif (kind == hou.parmTemplateType.Data
+          and parm.parmTemplate().dataParmType() == hou.dataParmType.KeyValueDictionary):
+        record['dict'] = dict(parm.evalAsJSONMap())  # plain text pairs, never evaluated
     else:
         raise ValueError('datos incrustados (pinceles, pintura, geometria guardada) que no se transportan')
     return record
@@ -257,6 +264,39 @@ def _own_contents(node):
     """True when the network inside the node is the user's, not its type definition's."""
     return bool(node.children()) and (node.type().definition() is None
                                       or not node.matchesCurrentDefinition())
+
+
+def _editable_paths(node_type):
+    """Networks a locked HDA lets the user edit (its EditableNodes section): the inside of a
+    Solver SOP (d/s), the force networks of Pyro, FLIP, Vellum and RBD solvers, SOP Create...
+    Read from this machine's definition. A path inside another editable path travels with it."""
+    definition = node_type.definition()
+    if definition is None or 'EditableNodes' not in definition.sections():
+        return ()
+    paths = definition.sections()['EditableNodes'].contents().split()
+    return ('*',) if '*' in paths else tuple(sorted(set(paths), key=len))
+
+
+def _editable_target(node, path):
+    return node if path == '*' else node.node(path)
+
+
+def _locked_hda(node):
+    return node is not None and node.type().definition() is not None and node.matchesCurrentDefinition()
+
+
+def _editable_networks(node):
+    """The editable paths of this node whose contents are copied: an outer editable network
+    already carries everything inside it, unless it is itself a locked HDA (Bake Preprocess
+    declares paths inside one); then only its own declared paths are editable."""
+    kept = []
+    for path in _editable_paths(node.type()):
+        if any(path.startswith(outer + '/') for outer in kept):
+            continue
+        if _locked_hda(_editable_target(node, path)) and path != '*':
+            continue  # not editable inside; deeper declared paths are
+        kept.append(path)
+    return kept
 
 
 def _skip_reason(node):
@@ -317,12 +357,39 @@ def _describe_nodes(nodes, issues, prefix='', depth=0):
                 issues.append('%s: red demasiado profunda, su contenido no se copia' % label)
             else:
                 record['children'] = _describe_nodes(node.children(), issues, label + '/', depth + 1)
+        elif node.type().definition() is not None:
+            # A locked HDA keeps matching its definition while the user edits its editable
+            # networks, so those travel on their own.
+            editable = []
+            for path in _editable_networks(node):
+                target = _editable_target(node, path)
+                if target is None or target.childTypeCategory() is None:
+                    continue
+                if depth >= MAX_DEPTH:
+                    issues.append('%s/%s: red demasiado profunda, su contenido no se copia' % (label, path))
+                    continue
+                editable.append({'path': path, 'category': target.childTypeCategory().name(),
+                                 'nodes': _describe_nodes(target.children(), issues,
+                                                          '%s/%s/' % (label, path), depth + 1)})
+            if editable:
+                record['editable'] = editable
         records.append(record)
     return records
 
 
-def _nested(records):
-    return any('children' in r or 'indirect' in r for r in records)
+def _format_level(records):
+    """3: editable HDA networks somewhere; 2: networks inside nodes; 1: flat."""
+    level = 1
+    for r in records:
+        if 'editable' in r:
+            return 3
+        if 'children' in r or 'indirect' in r:
+            level = 2
+        if 'children' in r:
+            level = max(level, _format_level(r['children']))
+            if level == 3:
+                return 3
+    return level
 
 
 def copy_rebuild(kwargs=None):
@@ -338,8 +405,9 @@ def copy_rebuild(kwargs=None):
     records = _describe_nodes(nodes, issues)
     if not records:
         raise ValueError('No se pudo copiar ningun nodo:\n\n' + '\n'.join('- ' + i for i in issues[:20]))
-    # Version 2 adds networks inside nodes; a 2.2 receiver refuses it instead of pasting them empty.
-    fmt = 'rebuild-json-v2' if _nested(records) else 'rebuild-json-v1'
+    # Each version refuses newer formats instead of pasting their networks empty:
+    # v2 adds networks inside nodes (2.3), v3 the editable networks of locked HDAs (2.4).
+    fmt = 'rebuild-json-v%d' % _format_level(records)
     raw = json.dumps({'format': fmt, 'fps': hou.fps(), 'nodes': records}, ensure_ascii=False).encode('utf-8')
     text = encode(raw, parent.childTypeCategory().name(), hou.applicationVersionString(), hou.licenseCategory().name())
     text = REBUILD_PREFIX + text[len(PREFIX):]
@@ -517,6 +585,16 @@ def _matches_local(parm, p):
     return bool(wanted) and pairs(parm.keyframes()) == wanted
 
 
+def _find_template(group, name):
+    """Template of a parameter, also for multiparm instances (snippet1 -> snippet#)."""
+    import re
+    template = group.find(name)
+    for pattern in (r'(\d+)$', r'\d+'):
+        if template is None:
+            template = group.find(re.sub(pattern, '#', name))
+    return template
+
+
 def _check_parm(p, original, spare, allowed=frozenset()):
     """Raises ValueError(reason) when the parameter must be left out.
     Returns True when its value is code the user should confirm."""
@@ -535,6 +613,9 @@ def _check_parm(p, original, spare, allowed=frozenset()):
         _enum('rampBasis', name)
     if 'expression' in p:
         _enum('exprLanguage', p.get('language'))
+    if 'dict' in p and not (isinstance(p['dict'], dict) and all(
+            isinstance(k, str) and isinstance(v, str) for k, v in p['dict'].items())):
+        raise ValueError('formato no valido (dict)')
     unsafe = 'expression' in p and _unsafe_expression(p['expression'], p.get('language'), allowed)
     risky_value = False
     value = p.get('value')
@@ -559,9 +640,9 @@ def _check_parm(p, original, spare, allowed=frozenset()):
     if risky_keys or risky_value:
         raise LocalCheck('expresion Python o de sistema, no se admite')
     if isinstance(value, str) and value:
-        template = original.find(p['name'])
+        template = _find_template(original, p['name'])
         if template is None and spare is not None:
-            template = spare.find(p['name'])
+            template = _find_template(spare, p['name'])
         tags = template.tags() if template is not None else {}
         if template is not None and hasattr(template, 'defaultValue') and value in template.defaultValue():
             return False  # the destination's own default, not code from the clipboard
@@ -585,7 +666,9 @@ def _review(records, category, prefix='', depth=0):
     """Check every record before the scene is touched. Whatever is unsafe, unknown on this
     machine or malformed is left out and reported; the rest is still pasted.
     Returns (plan, skipped, flagged): plan maps record index -> (spare group or None,
-    parms, indirect inputs, child plan or None). Networks inside nodes are reviewed the same way."""
+    suspicious spare names, parms, parms to verify locally, indirect inputs, child plan or None,
+    editable networks). Networks inside nodes are reviewed the same way."""
+    import hou
     plan, skipped, flagged = {}, [], []
     for number, record in enumerate(records):
         try:
@@ -646,7 +729,33 @@ def _review(records, category, prefix='', depth=0):
                     record['children'], child_category, prefix + record['name'] + '/', depth + 1)
                 skipped.extend(sub_skipped)
                 flagged.extend(sub_flagged)
-        plan[number] = (spare, suspicious, parms, verify, indirect, children)
+        editable = []
+        entries = record.get('editable', [])
+        if not isinstance(entries, list):
+            skipped.append(label + ': zonas editables con formato no valido')
+            entries = []
+        allowed_paths = _editable_paths(node_type) if entries else ()
+        for entry in entries:
+            if not (isinstance(entry, dict) and isinstance(entry.get('path'), str)
+                    and isinstance(entry.get('category'), str) and isinstance(entry.get('nodes'), list)):
+                skipped.append(label + ': zona editable con formato no valido')
+                continue
+            where = '%s%s/%s' % (prefix, record['name'], entry['path'][:80])
+            # Only networks this machine's definition declares editable are ever written to.
+            if entry['path'] not in allowed_paths:
+                skipped.append(where + ': no es una zona editable de este tipo en este Houdini')
+                continue
+            sub_category = hou.nodeTypeCategories().get(entry['category'])
+            if sub_category is None:
+                skipped.append(where + ': tipo de red desconocido')
+            elif depth >= MAX_DEPTH:
+                skipped.append(where + ': red demasiado profunda, su contenido no se pega')
+            else:
+                sub_plan, sub_skipped, sub_flagged = _review(entry['nodes'], sub_category, where + '/', depth + 1)
+                skipped.extend(sub_skipped)
+                flagged.extend(sub_flagged)
+                editable.append((entry['path'], sub_category, entry['nodes'], sub_plan))
+        plan[number] = (spare, suspicious, parms, verify, indirect, children, editable)
     return plan, skipped, flagged
 
 
@@ -737,7 +846,7 @@ def _build(parent, records, plan, issues, prefix='', reuse=None):
     own contents); a record with the same name and type is applied to that node instead."""
     import hou
     created, protected_nodes = {}, set()
-    for number, (spare, suspicious, parms, verify, indirect, children) in plan.items():
+    for number, (spare, suspicious, parms, verify, indirect, children, editable) in plan.items():
         record = records[number]
         label = '%s%s (%s)' % (prefix, record['name'], record['type'])
         node = (reuse or {}).pop(record['name'], None)
@@ -790,10 +899,30 @@ def _build(parent, records, plan, issues, prefix='', reuse=None):
             else:
                 _build(node, record['children'], children, issues, prefix + record['name'] + '/', local)
                 _delete(local.values())  # what the source no longer had inside
-        # Multiparm counts are applied before the generated parameters.
+        for path, sub_category, sub_records, sub_plan in editable:
+            where = '%s%s/%s' % (prefix, record['name'], path)
+            target = _editable_target(node, path)
+            if target is None or target.childTypeCategory() != sub_category:
+                issues.append(where + ': zona editable no encontrada en este Houdini')
+                continue
+            try:
+                local = {child.name(): child for child in target.children()}
+                _delete([item for item in target.allItems() if item not in local.values()
+                         and not isinstance(item, hou.SubnetIndirectInput)])
+            except Exception as exc:
+                issues.append('%s: no se pudo preparar su contenido (%s)' % (where, _short(exc)))
+                continue
+            _build(target, sub_records, sub_plan, issues, where + '/', local)
+            _delete(local.values())
+        # Multiparm counts (ramps included) are applied before the generated parameters.
         for p in parms:
             parm = node.parm(p['name'])
-            if parm is not None and parm.isMultiParmParent():
+            if parm is not None and 'ramp' in p:
+                try:
+                    _apply_parm(node, p, allowed)
+                except Exception:
+                    pass  # reported below, when the parameter itself is applied
+            elif parm is not None and parm.isMultiParmParent():
                 try:
                     parm.set(p.get('value', 0))
                 except Exception:
@@ -897,6 +1026,8 @@ def _apply_parm(node, p, allowed=frozenset()):
         if _unsafe_expression(p['expression'], p.get('language'), allowed):
             raise ValueError('Expresion Python o de sistema no permitida.')
         parm.setExpression(p['expression'], language=_enum('exprLanguage', p.get('language')))
+    elif 'dict' in p:
+        parm.set(p['dict'])
     elif 'ramp' in p:
         ramp = p['ramp']
         parm.set(hou.Ramp([_enum('rampBasis', b) for b in ramp['basis']], ramp['keys'], ramp['values']))
